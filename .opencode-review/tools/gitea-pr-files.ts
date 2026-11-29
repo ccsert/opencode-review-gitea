@@ -1,6 +1,7 @@
 import { tool } from "@opencode-ai/plugin"
 import { GiteaClient, prPath } from "../lib/gitea"
 import { filterFilesByPatterns } from "../lib/diff"
+import { traceTool } from "../lib/run-diagnostics"
 
 interface ChangedFile {
   filename: string
@@ -42,24 +43,26 @@ export default tool({
       .describe("Optional glob patterns to filter files (e.g., ['*.ts', 'src/**/*.go'])"),
   },
   async execute(args) {
-    const patterns = args.file_patterns?.filter(Boolean) ?? []
-    // The endpoint is paginated (30 rows by default); a partial list hides files from review.
-    const files = await new GiteaClient().list<ChangedFile>(`${prPath(args)}/files`)
-    const matched = filterFilesByPatterns(files.map(file => ({ ...file, path: file.filename })), patterns)
-    const additions = matched.reduce((sum, file) => sum + (file.additions || 0), 0)
-    const deletions = matched.reduce((sum, file) => sum + (file.deletions || 0), 0)
-    const lines = [
-      `# PR #${args.pull_number} Changed Files`,
-      "",
-      `**Total:** ${matched.length} file(s) | +${additions} -${deletions}`,
-    ]
-    if (patterns.length) {
-      lines.push(`**Filter:** ${patterns.join(", ")}`, `**Matched:** ${matched.length} of ${files.length} files`)
-    }
-    lines.push("", "| Status | File | Changes |", "|--------|------|---------|")
-    for (const file of matched) {
-      lines.push(`| ${STATUS_ICONS[file.status] || "📄"} ${file.status} | \`${file.filename}\` | +${file.additions || 0} -${file.deletions || 0} |`)
-    }
-    return lines.join("\n")
+    return traceTool("gitea-pr-files", async () => {
+      const patterns = args.file_patterns?.filter(Boolean) ?? []
+      // The endpoint is paginated (30 rows by default); a partial list hides files from review.
+      const files = await new GiteaClient().list<ChangedFile>(`${prPath(args)}/files`)
+      const matched = filterFilesByPatterns(files.map(file => ({ ...file, path: file.filename })), patterns)
+      const additions = matched.reduce((sum, file) => sum + (file.additions || 0), 0)
+      const deletions = matched.reduce((sum, file) => sum + (file.deletions || 0), 0)
+      const lines = [
+        `# PR #${args.pull_number} Changed Files`,
+        "",
+        `**Total:** ${matched.length} file(s) | +${additions} -${deletions}`,
+      ]
+      if (patterns.length) {
+        lines.push(`**Filter:** ${patterns.join(", ")}`, `**Matched:** ${matched.length} of ${files.length} files`)
+      }
+      lines.push("", "| Status | File | Changes |", "|--------|------|---------|")
+      for (const file of matched) {
+        lines.push(`| ${STATUS_ICONS[file.status] || "📄"} ${file.status} | \`${file.filename}\` | +${file.additions || 0} -${file.deletions || 0} |`)
+      }
+      return lines.join("\n")
+    })
   },
 })

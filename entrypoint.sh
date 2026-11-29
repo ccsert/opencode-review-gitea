@@ -40,11 +40,26 @@ is_in_workspace() {
     return 1
 }
 
+warn_incomplete_config_dir() {
+    local dir="$1"
+    local missing_parts=()
+    [ -f "$dir/agents/code-review.md" ] || missing_parts+=("agents/code-review.md")
+    if [ "${OPENCODE_IMAGE_GENERATION:-1}" = "2" ]; then
+        [ -d "$dir/plugins/gitea-review-v2" ] || missing_parts+=("plugins/gitea-review-v2")
+    else
+        [ -f "$dir/tools/gitea-review.ts" ] || missing_parts+=("tools/gitea-review.ts")
+    fi
+    if [ ${#missing_parts[@]} -gt 0 ]; then
+        log_warn "Custom OPENCODE_CONFIG_DIR=$dir is missing: ${missing_parts[*]}. Reviews will fail with REVIEW_NOT_CONFIRMED without the code-review agent and gitea-review tool; use OPENCODE_CONFIG to override only opencode.json."
+    fi
+}
+
 setup_config() {
     # Honor pre-set OPENCODE_CONFIG_DIR (guard runs FIRST)
     if [ -n "$OPENCODE_CONFIG_DIR" ] && [ -d "$OPENCODE_CONFIG_DIR" ] && [ "$OPENCODE_CONFIG_DIR" != "/app/.opencode-review" ]; then
         if ! is_in_workspace "$OPENCODE_CONFIG_DIR" || trusts_workspace_config; then
             log_info "Using OPENCODE_CONFIG_DIR=$OPENCODE_CONFIG_DIR (user-prescribed)"
+            warn_incomplete_config_dir "$OPENCODE_CONFIG_DIR"
             export OPENCODE_CONFIG_DIR
             return 0
         fi
@@ -54,6 +69,7 @@ setup_config() {
     if [ -d "$WORKSPACE_DIR/.opencode-review" ]; then
         if trusts_workspace_config; then
             log_info "Using trusted custom config from $WORKSPACE_DIR/.opencode-review"
+            warn_incomplete_config_dir "$WORKSPACE_DIR/.opencode-review"
             export OPENCODE_CONFIG_DIR="$WORKSPACE_DIR/.opencode-review"
             if [ -f "$OPENCODE_CONFIG_DIR/package.json" ]; then
                 log_info "Installing custom tool dependencies..."
@@ -96,8 +112,9 @@ validate_env() {
 
     # Only inspect the built-in credential variables, not provider configuration.
     if [ -z "$DEEPSEEK_API_KEY" ] && [ -z "$ANTHROPIC_API_KEY" ] && \
-       [ -z "$OPENAI_API_KEY" ] && [ -z "$LLM_API_KEY" ] && \
-       [ -z "$OPENROUTER_API_KEY" ] && [ -z "$OPENAI_BASE_URL" ]; then
+       [ -z "$OPENAI_API_KEY" ] && [ -z "$OPENCODE_API_KEY" ] && \
+       [ -z "$LLM_API_KEY" ] && [ -z "$OPENROUTER_API_KEY" ] && \
+       [ -z "$OPENAI_BASE_URL" ]; then
         log_info "No built-in provider credentials configured via environment; custom or local providers load their own settings in OpenCode."
     fi
     
@@ -339,6 +356,7 @@ main() {
             echo "  DEEPSEEK_API_KEY   DeepSeek API key"
             echo "  ANTHROPIC_API_KEY  Anthropic API key"
             echo "  OPENAI_API_KEY     OpenAI API key"
+            echo "  OPENCODE_API_KEY   OpenCode Zen / OpenCode Go API key"
             echo "  LLM_API_KEY        Generic API key for other providers"
             echo "  OPENROUTER_API_KEY OpenRouter API key"
             echo ""
@@ -347,6 +365,8 @@ main() {
             echo ""
             echo "  MODEL              AI model (default: deepseek/deepseek-chat)"
             echo "  OPENCODE_REFRESH_MODELS  Refresh model catalog before review (default: true; false to skip)"
+            echo "  OPENCODE_PRINT_LOGS      Stream OpenCode logs to stderr (true|false, default: false)"
+            echo "  OPENCODE_LOG_LEVEL       OpenCode log level (DEBUG|INFO|WARN|ERROR)"
             echo "  OPENCODE_REVIEW_TRUST_WORKSPACE_CONFIG  Use .opencode-review from the workspace (default: false)."
             echo "                     Enable only when the workspace is a trusted checkout, never PR code."
             echo "  REVIEW_LANGUAGE    auto|en|zh-CN (default: auto)"

@@ -133,6 +133,7 @@ Configure the following secrets in your Gitea repository:
 |-------------|-------------|
 | `OPENCODE_GIT_TOKEN` | Gitea API token: `read:user` + `write:repository`; add `write:issue` for draft timeline handling. The account must have repository access. |
 | `DEEPSEEK_API_KEY` | DeepSeek API Key (default model) |
+| `OPENCODE_API_KEY` | OpenCode Zen / OpenCode Go API Key (optional, e.g. `MODEL=opencode-go/deepseek-v4.1-flash`) |
 | `ANTHROPIC_API_KEY` | Anthropic API Key (optional) |
 | `OPENAI_API_KEY` | OpenAI API Key (optional) |
 
@@ -543,6 +544,24 @@ export default tool({
   },
 })
 ```
+
+## 🩺 Troubleshooting
+
+### `REVIEW_NOT_CONFIRMED`
+
+`REVIEW_NOT_CONFIRMED` means `opencode run` exited `0`, but `gitea-review` did not write a verified review receipt. The error output now prints the `Target PR`, `Persisted state`, `Tools called`, diff pages read, and the last tool error (if any):
+
+- **`Tools called: none`** — OpenCode never invoked any review tool:
+  1. Check the exact `<provider>/<model>` ID with `docker run --rm ghcr.io/ccsert/opencode-review:latest models` (for example, `opencode-go/deepseek-v4.1-flash` rather than `opencode-go/deepseek-4.1-flash`).
+  2. Check that the provider's API key (such as `OPENCODE_API_KEY` for `opencode-go` / `opencode`) or mounted auth file is present in the container.
+  3. If you set a custom `OPENCODE_CONFIG_DIR`, make sure it still includes `agents/code-review.md` and the review tools (`tools/gitea-review.ts` in v1, `plugins/gitea-review-v2` in v2). To customize only `opencode.json`, mount it via `OPENCODE_CONFIG` or `/app/.opencode-review/opencode.json` instead.
+  4. Verify the chosen model and provider endpoint support tool calling rather than replying with plain text only.
+- **`Tools called: gitea-pr-diff (...)` with no `gitea-review` call** — The model read the PR diff, then exited without calling `gitea-review` (commonly because it printed the review to stdout instead of invoking the tool, or stopped before reading all diff pages).
+- **`Last tool error (...)` shown** — Inspect the reported error code:
+  - `Gitea API 401` / `403`: Verify `GITEA_TOKEN` scopes (`read:user`, `write:repository`, plus `write:issue` for draft summaries) and repository access.
+  - `INVALID_REVIEW_COMMENT`: The model sent a file path or line number outside the reviewed diff.
+  - `DRAFT_CONFLICT` / `DRAFT_EDITED` / `SUBMISSION_UNKNOWN`: Inspect the printed `Target PR` URL and keep the `Persisted state` directory before retrying.
+- **Capture verbose OpenCode logs**: Rerun with `-e OPENCODE_PRINT_LOGS=true -e OPENCODE_LOG_LEVEL=DEBUG` to stream provider/model resolution and tool-call logs to stderr. Redact API keys and PR code before sharing logs.
 
 ## 📁 Project Structure
 

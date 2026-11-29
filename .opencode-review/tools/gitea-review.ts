@@ -1,6 +1,7 @@
 import { tool } from "@opencode-ai/plugin"
 import DESCRIPTION from "./gitea-review.txt"
 import { submitReview } from "../lib/submit-review"
+import { traceTool } from "../lib/run-diagnostics"
 
 export { REVIEW_CATEGORIES, REVIEW_SEVERITIES, formatReviewTag, parseReviewTag, formatCommentBody } from "../lib/review-format"
 
@@ -30,6 +31,6 @@ export default tool({
       .describe("Review decision"),
   },
   async execute(args, context) {
-    return submitReview(args, context.sessionID)
+    return traceTool("gitea-review", () => submitReview(args, context.sessionID))
   },
 })

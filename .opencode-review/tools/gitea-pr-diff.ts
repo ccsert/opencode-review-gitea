@@ -1,6 +1,7 @@
 import { tool } from "@opencode-ai/plugin"
 import DESCRIPTION from "./gitea-pr-diff.txt"
 import { fetchReviewDiff } from "../lib/review-diff"
+import { traceTool } from "../lib/run-diagnostics"
 
 export default tool({
   description: DESCRIPTION,
@@ -23,6 +24,6 @@ export default tool({
       .describe("Optional glob patterns to filter files (e.g., ['*.ts', 'src/**/*.go']). Only matching files will be included in the diff."),
   },
   async execute(args, context) {
-    return fetchReviewDiff(args, context.sessionID)
+    return traceTool("gitea-pr-diff", () => fetchReviewDiff(args, context.sessionID))
   },
 })

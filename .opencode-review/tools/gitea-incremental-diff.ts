@@ -1,6 +1,7 @@
 import { tool } from "@opencode-ai/plugin"
 import DESCRIPTION from "./gitea-incremental-diff.txt"
 import { fetchReviewDiff } from "../lib/review-diff"
+import { traceTool } from "../lib/run-diagnostics"
 
 export default tool({
   description: DESCRIPTION,
@@ -19,6 +20,6 @@ export default tool({
       .describe("Output page (default 1). Large diffs are split into pages; read every page before submitting a review."),
   },
   async execute(args, context) {
-    return fetchReviewDiff({ ...args, incremental: true }, context.sessionID)
+    return traceTool("gitea-incremental-diff", () => fetchReviewDiff({ ...args, incremental: true }, context.sessionID))
   },
 })
