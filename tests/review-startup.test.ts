@@ -146,6 +146,10 @@ for (const { name, script } of scripts) {
       const result = runReview(script, { receipt: false })
       expect(result.status).toBe(1)
       expect(result.stdout + result.stderr).toContain("REVIEW_NOT_CONFIRMED")
+      expect(result.stderr).toContain("Target PR: https://gitea.example.com/owner/repo/pulls/42")
+      expect(result.stderr).toContain(`Persisted state: ${result.directory}`)
+      expect(result.stderr).toContain("Tools called: none")
+      expect(result.stderr).toContain("OPENCODE_PRINT_LOGS=true OPENCODE_LOG_LEVEL=DEBUG")
     })
   })
 }
@@ -196,6 +200,63 @@ test("invalid runner timeout fails without starting the review", () => {
   expect(result.status).toBe(1)
   expect(result.invocations).toEqual([])
   expect(result.stderr).toContain("INVALID_REVIEW_RUN_TIMEOUT")
+})
+
+test("passes opt-in OpenCode debug log flags and rejects invalid log settings", () => {
+  const enabled = runReview([join(root, "entrypoint.sh"), "review"], { refresh: "false", env: {
+    OPENCODE_PRINT_LOGS: "true", OPENCODE_LOG_LEVEL: "debug",
+  } })
+  expect(enabled.status).toBe(0)
+  expect(enabled.invocations[0].args.slice(0, 6)).toEqual(["run", "--print-logs", "--log-level", "DEBUG", "--agent", "code-review"])
+
+  const badLevel = runReview([join(root, "entrypoint.sh"), "review"], { refresh: "false", env: {
+    OPENCODE_LOG_LEVEL: "VERBOSE",
+  } })
+  expect(badLevel.status).toBe(1)
+  expect(badLevel.invocations).toEqual([])
+  expect(badLevel.stderr).toContain("INVALID_OPENCODE_LOG_LEVEL")
+
+  const badPrint = runReview([join(root, "entrypoint.sh"), "review"], { refresh: "false", env: {
+    OPENCODE_PRINT_LOGS: "sometimes",
+  } })
+  expect(badPrint.status).toBe(1)
+  expect(badPrint.invocations).toEqual([])
+  expect(badPrint.stderr).toContain("INVALID_OPENCODE_PRINT_LOGS")
+})
+
+test("recognizes OPENCODE_API_KEY as a built-in provider credential", () => {
+  const result = runReview([join(root, "entrypoint.sh"), "review"], { refresh: "false", env: {
+    DEEPSEEK_API_KEY: undefined, ANTHROPIC_API_KEY: undefined, OPENAI_API_KEY: undefined,
+    LLM_API_KEY: undefined, OPENROUTER_API_KEY: undefined, OPENAI_BASE_URL: undefined,
+    OPENCODE_API_KEY: "test-opencode-key",
+  } })
+  expect(result.status).toBe(0)
+  expect(result.stdout).not.toContain("No built-in provider credentials configured")
+  expect(result.stdout + result.stderr).not.toContain("test-opencode-key")
+})
+
+test("warns when a custom OPENCODE_CONFIG_DIR omits the code-review agent or tools", () => {
+  const incomplete = runReview([join(root, "entrypoint.sh"), "review"], { refresh: "false" })
+  expect(incomplete.status).toBe(0)
+  expect(incomplete.stdout).toContain("is missing: agents/code-review.md tools/gitea-review.ts")
+
+  const incompleteV2 = runReview([join(root, "entrypoint.sh"), "review"], { refresh: "false", env: {
+    OPENCODE_IMAGE_GENERATION: "2",
+  } })
+  expect(incompleteV2.status).toBe(0)
+  expect(incompleteV2.stdout).toContain("is missing: agents/code-review.md plugins/gitea-review-v2")
+
+  const completeDir = mkdtempSync(join(tmpdir(), "review-complete-config-"))
+  temporaryDirectories.push(completeDir)
+  mkdirSync(join(completeDir, "agents"), { recursive: true })
+  mkdirSync(join(completeDir, "tools"), { recursive: true })
+  writeFileSync(join(completeDir, "agents", "code-review.md"), "---\n---\n")
+  writeFileSync(join(completeDir, "tools", "gitea-review.ts"), "export default {}\n")
+  const complete = runReview([join(root, "entrypoint.sh"), "review"], { refresh: "false", env: {
+    OPENCODE_CONFIG_DIR: completeDir,
+  } })
+  expect(complete.status).toBe(0)
+  expect(complete.stdout).not.toContain("is missing:")
 })
 
 test("Docker version does not refresh models", () => {

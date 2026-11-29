@@ -7,6 +7,7 @@ import { reviewMode } from "./lib/review-mode"
 import { draftWaitSeconds } from "./lib/draft-summary"
 import { runDraftWatcher } from "./draft-watch"
 import { readMountedRules } from "./lib/mounted-rules"
+import { cleanupToolTrace, formatUnconfirmedDiagnostics } from "./lib/run-diagnostics"
 
 function reviewRunTimeoutSeconds() {
   const raw = process.env.REVIEW_RUN_TIMEOUT_SECONDS ?? "900"
@@ -17,10 +18,28 @@ function reviewRunTimeoutSeconds() {
   return seconds
 }
 
+function opencodeLogFlags() {
+  const flags: string[] = []
+  const printLogs = process.env.OPENCODE_PRINT_LOGS?.trim().toLowerCase()
+  if (printLogs === "true" || printLogs === "1") flags.push("--print-logs")
+  else if (printLogs && printLogs !== "false" && printLogs !== "0") {
+    throw new Error("INVALID_OPENCODE_PRINT_LOGS: OPENCODE_PRINT_LOGS must be true, false, 1, or 0.")
+  }
+  const logLevel = process.env.OPENCODE_LOG_LEVEL?.trim().toUpperCase()
+  if (logLevel) {
+    if (!["DEBUG", "INFO", "WARN", "ERROR"].includes(logLevel)) {
+      throw new Error("INVALID_OPENCODE_LOG_LEVEL: OPENCODE_LOG_LEVEL must be DEBUG, INFO, WARN, or ERROR.")
+    }
+    flags.push("--log-level", logLevel)
+  }
+  return flags
+}
+
 export async function runReview(prompt: string) {
   const mode = reviewMode()
   const wait = mode === "draft" ? draftWaitSeconds() : 0
   const runTimeout = reviewRunTimeoutSeconds()
+  const logFlags = opencodeLogFlags()
   const target = configuredReviewTarget(true)!
   // Fail before the model (and before any draft/write) for an invalid explicit
   // mount. Tool loading reads it again and binds its content to the snapshot.
@@ -34,7 +53,7 @@ export async function runReview(prompt: string) {
   const directory = await mkdtemp(join(tmpdir(), "opencode-review-run-"))
   try {
     const instruction = mode === "draft" ? `${prompt}\nDelivery mode: draft. gitea-review saves a PENDING review only. Do not publish. After it confirms draft_saved, draft_reused or draft_submitted, stop and report the native page and exported summary path.` : prompt
-    const child = Bun.spawn(["opencode", "run", "--agent", "code-review", instruction], {
+    const child = Bun.spawn(["opencode", "run", ...logFlags, "--agent", "code-review", instruction], {
       cwd: directory, stdin: "inherit", stdout: "inherit", stderr: "inherit",
       env: { ...process.env, OPENCODE_REVIEW_RUN_ID: runID, OPENCODE_REVIEW_RECEIPT_PATH: receiptPath,
         OPENCODE_REVIEW_MODE: mode,
@@ -65,7 +84,8 @@ export async function runReview(prompt: string) {
     const statuses = mode === "draft" ? ["draft_saved", "draft_reused", "draft_submitted"] : ["submitted", "duplicate", "unchanged"]
     if (!receipt || !statuses.includes(receipt.status) ||
         !receipt.head || !Number.isInteger(receipt.reviewId) || receipt.reviewId <= 0 || !receipt.url) {
-      console.error("REVIEW_NOT_CONFIRMED: OpenCode exited without a verified Gitea review receipt. Check whether the model emitted a supported gitea-review tool call, and inspect the native PR and persisted state before rerunning.")
+      const diagnostics = await formatUnconfirmedDiagnostics({ mode, target, state, runID, hasReceipt: Boolean(receipt) })
+      console.error(`REVIEW_NOT_CONFIRMED: OpenCode exited without a verified Gitea review receipt. Check whether the model emitted a supported gitea-review tool call, and inspect the native PR and persisted state before rerunning.\n${diagnostics}`)
       return 1
     }
     const expectedURL = mode === "draft" ? `${target.server}/${target.owner}/${target.repo}/pulls/${target.pull_number}/files` : reviewURL(target, receipt.reviewId)
@@ -84,7 +104,10 @@ export async function runReview(prompt: string) {
     }
     await rm(receiptPath, { force: true })
     return 0
-  } finally { await rm(directory, { recursive: true, force: true }) }
+  } finally {
+    await cleanupToolTrace(runID)
+    await rm(directory, { recursive: true, force: true })
+  }
 }
 
 if (import.meta.main) {

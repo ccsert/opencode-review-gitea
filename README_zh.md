@@ -123,6 +123,7 @@ v2 容器不再调用 v1 的 `models --refresh`。使用完全自定义或离线
 |------------|------|
 | `OPENCODE_GIT_TOKEN` | Gitea API Token：`read:user` + `write:repository`；草稿时间线处理还需要 `write:issue`。账号本身也需有仓库访问权限。 |
 | `DEEPSEEK_API_KEY` | DeepSeek API Key（默认模型） |
+| `OPENCODE_API_KEY` | OpenCode Zen / OpenCode Go API Key（可选，如 `MODEL=opencode-go/deepseek-v4.1-flash`） |
 | `ANTHROPIC_API_KEY` | Anthropic API Key（可选） |
 | `OPENAI_API_KEY` | OpenAI API Key（可选） |
 
@@ -508,6 +509,24 @@ export default tool({
   },
 })
 ```
+
+## 🩺 故障排查
+
+### `REVIEW_NOT_CONFIRMED`
+
+`REVIEW_NOT_CONFIRMED` 表示 `opencode run` 以 `0` 退出，但 `gitea-review` 未写入已验证的审查回执。错误输出会打印 `Target PR`、`Persisted state`、`Tools called`、已读 diff 页数以及最后一次工具错误（如有）：
+
+- **`Tools called: none`**（未调用任何审查工具）：
+  1. 用 `docker run --rm ghcr.io/ccsert/opencode-review:latest models` 核对精确的 `<provider>/<model>` ID（例如 OpenCode Go 下是 `opencode-go/deepseek-v4.1-flash`，而非 `opencode-go/deepseek-4.1-flash`）。
+  2. 确认容器内提供了对应的 provider 凭证（例如 `opencode-go` / `opencode` 使用 `OPENCODE_API_KEY`，或挂载的认证文件）。
+  3. 如果覆盖了 `OPENCODE_CONFIG_DIR`，确保该目录仍包含 `agents/code-review.md` 和审查工具（v1 为 `tools/gitea-review.ts`，v2 为 `plugins/gitea-review-v2`）。若只需覆盖 `opencode.json`，建议通过 `OPENCODE_CONFIG` 或挂载 `/app/.opencode-review/opencode.json`。
+  4. 确认所选模型和网关支持工具调用，而不是只输出纯文本回复。
+- **调用了 `gitea-pr-diff`，但未调用 `gitea-review`**：模型读取了 diff 后直接结束（常见原因是直接把审查结果打印到了 stdout，或未读完所有 diff 分页就提前停止）。
+- **显示了 `Last tool error (...)`**：按错误码排查：
+  - `Gitea API 401` / `403`：检查 `GITEA_TOKEN` 权限（需要 `read:user`、`write:repository`，draft 模式摘要还需 `write:issue`）和仓库访问权限。
+  - `INVALID_REVIEW_COMMENT`：模型传给 `gitea-review` 的文件路径或行号不在本次 diff 范围内。
+  - `DRAFT_CONFLICT` / `DRAFT_EDITED` / `SUBMISSION_UNKNOWN`：重试前先检查输出的 `Target PR` 链接并保留 `Persisted state` 目录。
+- **获取详细 OpenCode 日志**：附加 `-e OPENCODE_PRINT_LOGS=true -e OPENCODE_LOG_LEVEL=DEBUG` 重新运行，可将模型解析与工具调用日志输出到 stderr。分享日志前请先脱敏 API Key 和 PR 代码。
 
 ## 📁 项目结构
 

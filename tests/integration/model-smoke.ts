@@ -218,7 +218,8 @@ for (const lab of await labs()) {
     if (gatewayCase !== "success") {
       const diagnostic = (stdout + stderr).match(/REVIEW_(RUN_TIMEOUT|RUN_FAILED|NOT_CONFIRMED)/)?.[0]
       const expected = gatewayCase === "stalled-stream" ? status === 124 && diagnostic === "REVIEW_RUN_TIMEOUT" && requestCount > 0 :
-        gatewayCase === "missing-tool" ? status === 1 && diagnostic === "REVIEW_NOT_CONFIRMED" && requestCount > 0 :
+        gatewayCase === "missing-tool" ? status === 1 && diagnostic === "REVIEW_NOT_CONFIRMED" && requestCount > 0 &&
+          stderr.includes("Tools called: none") && stderr.includes("Target PR:") :
         status !== 0 && !!diagnostic && requestCount === 0
       const actor = { ...lab, adminToken: lab.botToken }
       const reviews = await api(actor, `${f.path}/reviews`)

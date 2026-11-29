@@ -148,9 +148,13 @@ use a Docker network shared with the service.
 The startup summary shows the `MODEL` environment setting, not necessarily the
 model selected by OpenCode. If the model does not respond, check that the
 gateway sees `POST /v1/chat/completions`, that its streamed response finishes,
-and that the selected model supports streamed tool calls. Share only redacted
-logs (image version, container error, HTTP status, and whether the gateway
-issued a tool call), never API keys or the PR diff.
+and that the selected model supports streamed tool calls. When a run exits with
+`REVIEW_NOT_CONFIRMED`, the error prints the target PR URL, persisted state
+path, which review tools ran, diff pages read, and any tool error; rerun with
+`OPENCODE_PRINT_LOGS=true` and `OPENCODE_LOG_LEVEL=DEBUG` to inspect OpenCode's
+provider/model resolution and tool calls. Share only redacted logs (image
+version, container error, HTTP status, and whether the gateway issued a tool
+call), never API keys or the PR diff.
 
 `REVIEW_RUN_TIMEOUT_SECONDS` bounds the OpenCode review run (default 900 seconds,
 range 1–86400). It does not include the separate wait for human submission.
