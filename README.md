@@ -599,7 +599,7 @@ export default tool({
 
 - [OpenCode Documentation](https://opencode.ai/docs)
 - [OpenCode Custom Tools](https://opencode.ai/docs/custom-tools/)
-- [Gitea API Documentation](https://docs.gitea.io/en-us/api-usage/)
+- [Gitea API Documentation](https://docs.gitea.com/development/api-usage)
 - [Docker Image](https://ghcr.io/ccsert/opencode-review)
 
 ## 📄 License
