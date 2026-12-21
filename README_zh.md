@@ -564,7 +564,7 @@ export default tool({
 
 - [OpenCode 官方文档](https://opencode.ai/docs)
 - [OpenCode 自定义工具](https://opencode.ai/docs/custom-tools/)
-- [Gitea API 文档](https://docs.gitea.io/en-us/api-usage/)
+- [Gitea API 文档](https://docs.gitea.com/zh-cn/development/api-usage/)
 - [Docker 镜像](https://ghcr.io/ccsert/opencode-review)
 
 ## 📄 License
